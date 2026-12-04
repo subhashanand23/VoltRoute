@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#10b981" />
+  <title>VoltRoute India — EV Trip Planner</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/3103/3103446.png" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --primary: #10b981;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; padding-bottom: 40px; }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    h1 { font-size: 1.2rem; margin: 0; color: var(--primary); }
+    .gps-btn {
+      background: var(--primary); color: #052e16; border: none; padding: 8px 12px;
+      border-radius: 10px; font-weight: 700; font-size: 0.8rem; cursor: pointer;
+    }
+    #map { height: 260px; width: 100%; border-radius: 14px; border: 1px solid var(--border); margin-bottom: 10px; z-index: 1; background: #0f172a; }
+    .gps-status { font-size: 0.75rem; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    select, input[type="number"] {
+      width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); font-size: 0.92rem; margin-bottom: 10px;
+    }
+    .row { display: flex; gap: 10px; }
+    .col { flex: 1; }
+    .slider-header { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px; }
+    .slider-val { color: var(--primary); font-weight: 700; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); margin-bottom: 12px; }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; font-size: 0.9rem; }
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+    .stat-box { background: #0f172a; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--border); }
+    .stat-num { font-size: 1.12rem; font-weight: 800; color: var(--primary); }
+    .stat-lbl { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+    .stop-item {
+      border-left: 3px solid var(--primary); padding: 10px 12px; background: #0f172a;
+      border-radius: 0 10px 10px 0; margin-bottom: 10px;
+    }
+    .stop-item.warn { border-left-color: var(--warn); }
+    .stop-item.danger { border-left-color: var(--danger); }
+    .stop-title { font-weight: 700; font-size: 0.93rem; }
+    .stop-meta { font-size: 0.8rem; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+    .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; margin-top: 5px; background: rgba(245,158,11,0.18); color: var(--warn); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>⚡ VoltRoute India</h1>
+    <div style="font-size:0.74rem; color:var(--muted);">EV Range & CCS2 Highway Planner</div>
+  </div>
+  <button class="gps-btn" onclick="locateUser()">📍 Live GPS</button>
+</header>
+
+<div id="map"></div>
+<div class="gps-status">
+  <span id="gpsText">Tap "Live GPS" to detect your location</span>
+  <span id="gpsDistText" style="color:var(--primary); font-weight:600;"></span>
+</div>
+
+<div class="card">
+  <label>Select EV Model</label>
+  <select id="evSelect" onchange="calculateTrip()">
+    <option value="tiago_mr" selected>Tata Tiago EV XE MR (19.2 kWh | 25 kW DC)</option>
+    <option value="tiago_lr">Tata Tiago EV LR (24.0 kWh | 25 kW DC)</option>
+    <option value="punch_lr">Tata Punch EV LR (35.0 kWh | 50 kW DC)</option>
+    <option value="nexon_45">Tata Nexon EV 45 (45.0 kWh | 60 kW DC)</option>
+    <option value="windsor">MG Windsor EV (38.0 kWh | 45 kW DC)</option>
+  </select>
+
+  <label>Select Highway Corridor</label>
+  <select id="routeSelect" onchange="onRouteChange()">
+    <option value="deeg_jaipur">Deeg / Hodal → Jaipur (235 km | NH-48/NH-21)</option>
+    <option value="hodal_delhi">Hodal → New Delhi (95 km | NH-19)</option>
+    <option value="hodal_agra">Hodal → Agra (125 km | NH-19)</option>
+    <option value="delhi_manali">New Delhi → Manali (510 km | Hill Climb)</option>
+    <option value="custom">Custom Distance Simulator</option>
+  </select>
+
+  <div id="customDistBox" style="display:none;">
+    <label>Custom Trip Distance (km)</label>
+    <input type="number" id="customDist" value="220" min="10" max="1500" oninput="calculateTrip()" />
+  </div>
+
+  <div class="row">
+    <div class="col">
+      <label>Cruise Speed</label>
+      <select id="speedSelect" onchange="calculateTrip()">
+        <option value="1.0">Eco (70–75 km/h)</option>
+        <option value="1.12" selected>Normal (80–85 km/h)</option>
+        <option value="1.30">Fast (95–105 km/h)</option>
+      </select>
+    </div>
+    <div class="col">
+      <label>Terrain</label>
+      <select id="terrainSelect" onchange="calculateTrip()">
+        <option value="1.0" selected>Plains / Highway</option>
+        <option value="1.28">Hills / Steep Climb</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="toggle-row">
+    <span>❄️ Air Conditioning (AC On +12%)</span>
+    <input type="checkbox" id="acToggle" checked onchange="calculateTrip()" style="width:18px; height:18px; accent-color:#10b981;" />
+  </div>
+</div>
+
+<div class="card">
+  <div class="slider-header"><span>Starting Battery SoC</span><span class="slider-val" id="startVal">95%</span></div>
+  <input type="range" id="startSoc" min="20" max="100" value="95" oninput="calculateTrip()" />
+
+  <div class="slider-header"><span>Minimum Safety Buffer</span><span class="slider-val" id="minVal">18%</span></div>
+  <input type="range" id="minSoc" min="10" max="30" value="18" oninput="calculateTrip()" />
+
+  <div class="slider-header"><span>Fast Charge Stop Target</span><span class="slider-val" id="targetVal">80%</span></div>
+  <input type="range" id="targetSoc" min="70" max="95" value="80" oninput="calculateTrip()" />
+</div>
+
+<div class="card">
+  <div class="stats-grid">
+    <div class="stat-box"><div class="stat-num" id="effOut">123</div><div class="stat-lbl">Wh / km</div></div>
+    <div class="stat-box"><div class="stat-num" id="rangeOut">156 km</div><div class="stat-lbl">100% Real Range</div></div>
+    <div class="stat-box"><div class="stat-num" id="stopsOut">1</div><div class="stat-lbl">Charging Stops</div></div>
+  </div>
+</div>
+
+<div class="card">
+  <label style="margin-bottom:10px;">📍 Route & Charging Plan</label>
+  <div id="planContainer"></div>
+</div>
+
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  const map = L.map('map').setView([27.47, 77.32], 8);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap', maxZoom: 18 }).addTo(map);
+  let routeLayer = L.layerGroup().addTo(map);
+  let gpsMarker = null, gpsCircle = null;
+
+  const EVS = {
+    tiago_mr: { name: "Tata Tiago EV XE MR", kwh: 19.2, baseWh: 110, maxDc: 25 },
+    tiago_lr: { name: "Tata Tiago EV LR", kwh: 24.0, baseWh: 112, maxDc: 25 },
+    punch_lr: { name: "Tata Punch EV LR", kwh: 35.0, baseWh: 120, maxDc: 50 },
+    nexon_45: { name: "Tata Nexon EV 45", kwh: 45.0, baseWh: 130, maxDc: 60 },
+    windsor:  { name: "MG Windsor EV", kwh: 38.0, baseWh: 128, maxDc: 45 }
+  };
+
+  const ROUTES = {
+    deeg_jaipur: {
+      dist: 235, terrain: "1.0",
+      coords: [[27.4735, 77.3248], [27.5530, 76.6346], [27.7025, 76.1970], [26.9124, 75.7873]],
+      startName: "Deeg, Rajasthan", endName: "Jaipur, Rajasthan",
+      chargers: [{ km: 118, lat: 27.7025, lng: 76.1970, name: "GLIDA / Statiq CCS2 Hub (Kotputli / Behror)", backup: "Tata Power 30kW (5 km ahead)" }]
+    },
+    hodal_delhi: {
+      dist: 95, terrain: "1.0",
+      coords: [[27.8913, 77.3679], [28.1487, 77.3320], [28.4089, 77.3178], [28.6139, 77.2090]],
+      startName: "Hodal (NH-19)", endName: "New Delhi",
+      chargers: [{ km: 52, lat: 28.4089, lng: 77.3178, name: "Statiq / Tata Power CCS2 (Faridabad NH-19)", backup: "GLIDA Sector 15A" }]
+    },
+    hodal_agra: {
+      dist: 125, terrain: "1.0",
+      coords: [[27.8913, 77.3679], [27.4924, 77.6737], [27.1767, 78.0081]],
+      startName: "Hodal (NH-19)", endName: "Agra, UP",
+      chargers: [{ km: 65, lat: 27.4924, lng: 77.6737, name: "GLIDA / Ecoplug 60kW CCS2 (Mathura Bypass)", backup: "Statiq Chhata" }]
+    },
+    delhi_manali: {
+      dist: 510, terrain: "1.28",
+      coords: [[28.6139, 77.2090], [29.6857, 76.9905], [30.6425, 76.8173], [31.3260, 76.7640], [32.2432, 77.1892]],
+      startName: "New Delhi", endName: "Manali, HP",
+      chargers: [
+        { km: 145, lat: 29.6857, lng: 76.9905, name: "GLIDA / Jio-bp 60kW (Karnal Haveli)", backup: "Statiq Kurukshetra" },
+        { km: 265, lat: 30.6425, lng: 76.8173, name: "Tata Power / Statiq CCS2 (Zirakpur)", backup: "GLIDA Chandigarh" },
+        { km: 390, lat: 31.3260, lng: 76.7640, name: "Statiq / Tata Power CCS2 (Bilaspur)", backup: "HP e-Charge Mandi" }
+      ]
+    }
+  };
+
+  function locateUser() {
+    const gpsText = document.getElementById('gpsText');
+    const gpsDistText = document.getElementById('gpsDistText');
+    if (!navigator.geolocation) { gpsText.innerText = "GPS not supported."; return; }
+    gpsText.innerText = "🛰️ Detecting GPS...";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        const acc = Math.round(accuracy);
+        if (gpsMarker) map.removeLayer(gpsMarker);
+        if (gpsCircle) map.removeLayer(gpsCircle);
+        const blueDot = L.divIcon({
+          html: '<div style="width:16px;height:16px;background:#3b82f6;border:3px solid #fff;border-radius:50%;box-shadow:0 0 10px #3b82f6;"></div>',
+          iconSize: [16, 16], iconAnchor: [8, 8]
+        });
+        gpsMarker = L.marker([lat, lng], { icon: blueDot }).addTo(map).bindPopup(`<b>📍 Live Location</b><br/>±${acc}m`).openPopup();
+        gpsCircle = L.circle([lat, lng], { radius: acc, color: '#3b82f6', fillOpacity: 0.12, weight: 1 }).addTo(map);
+        map.setView([lat, lng], 12);
+        gpsText.innerText = `Live: ${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E`;
+        const rKey = document.getElementById('routeSelect').value;
+        if (ROUTES[rKey]) {
+          const s = ROUTES[rKey].coords[0];
+          const R = 6371, dLat = (s[0]-lat)*Math.PI/180, dLon = (s[1]-lng)*Math.PI/180;
+          const a = Math.sin(dLat/2)**2 + Math.cos(lat*Math.PI/180)*Math.cos(s[0]*Math.PI/180)*Math.sin(dLon/2)**2;
+          gpsDistText.innerText = `${(R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a))).toFixed(1)} km to Start`;
+        }
+      },
+      () => { gpsText.innerText = "⚠️ Allow location permission in browser."; },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  function onRouteChange() {
+    const r = document.getElementById('routeSelect').value;
+    document.getElementById('customDistBox').style.display = (r === 'custom') ? 'block' : 'none';
+    if (ROUTES[r]) document.getElementById('terrainSelect').value = ROUTES[r].terrain;
+    calculateTrip();
+  }
+
+  function calculateTrip() {
+    const ev = EVS[document.getElementById('evSelect').value];
+    const rKey = document.getElementById('routeSelect').value;
+    const whPerKm = Math.round(ev.baseWh * parseFloat(document.getElementById('speedSelect').value) * parseFloat(document.getElementById('terrainSelect').value) * (document.getElementById('acToggle').checked ? 1.12 : 1.0));
+    const fullRange = Math.round((ev.kwh * 1000) / whPerKm);
+    const startSoc = parseInt(document.getElementById('startSoc').value);
+    const minSoc = parseInt(document.getElementById('minSoc').value);
+    const targetSoc = parseInt(document.getElementById('targetSoc').value);
+
+    document.getElementById('startVal').innerText = startSoc + '%';
+    document.getElementById('minVal').innerText = minSoc + '%';
+    document.getElementById('targetVal').innerText = targetSoc + '%';
+    document.getElementById('effOut').innerText = whPerKm;
+    document.getElementById('rangeOut').innerText = fullRange + ' km';
+
+    const totalDist = (rKey === 'custom') ? Math.max(10, parseInt(document.getElementById('customDist').value) || 100) : ROUTES[rKey].dist;
+    const presetChargers = (rKey !== 'custom') ? ROUTES[rKey].chargers : [];
+    let currentSoc = startSoc, coveredKm = 0, stops = 0, activeStops = [];
+    let html = `<div class="stop-item"><div class="stop-title">🟢 Start Trip (${totalDist} km total)</div><div class="stop-meta">Starting SoC: <b>${startSoc}%</b> • Safe leg range: ~${Math.round(fullRange * ((startSoc - minSoc)/100))} km</div></div>`;
+    const maxLegKm = Math.max(25, Math.floor(fullRange * ((targetSoc - minSoc) / 100)));
+
+    while (coveredKm < totalDist) {
+      const remKm = totalDist - coveredKm;
+      const neededSoc = (remKm * whPerKm) / (ev.kwh * 10);
+      if (currentSoc - neededSoc >= minSoc) {
+        html += `<div class="stop-item"><div class="stop-title">🏁 Destination Reached (+${remKm} km)</div><div class="stop-meta">Estimated Arrival Battery: <b>${Math.round(currentSoc - neededSoc)}%</b></div></div>`;
+        coveredKm = totalDist;
+      } else {
+        stops++;
+        const safeReachKm = Math.floor(fullRange * ((currentSoc - minSoc) / 100));
+        if (safeReachKm <= 10) {
+          html += `<div class="stop-item danger"><div class="stop-title">⚠️ Low Starting Battery</div><div class="stop-meta">Charge locally before departing.</div></div>`;
+          break;
+        }
+        let nextStopKm = coveredKm + Math.min(safeReachKm, maxLegKm);
+        let stationName = `Highway CCS2 Fast Charger (~${nextStopKm} km mark)`;
+        let backupText = "Check PlugShare / Statiq within 5 km", matchedObj = null;
+        if (presetChargers.length > 0) {
+          const match = presetChargers.find(c => c.km > coveredKm + 15 && c.km <= coveredKm + safeReachKm + 10);
+          if (match) { nextStopKm = match.km; stationName = match.name; backupText = "Backup: " + match.backup; matchedObj = match; }
+        }
+        const legDist = nextStopKm - coveredKm;
+        const arriveSoc = Math.max(5, Math.round(currentSoc - (legDist * whPerKm) / (ev.kwh * 10)));
+        const kwhAdded = ((targetSoc - arriveSoc) / 100) * ev.kwh;
+        const mins = Math.round((kwhAdded / (ev.maxDc * 0.85)) * 60);
+        if (matchedObj) activeStops.push({ ...matchedObj, arriveSoc, targetSoc, mins });
+        html += `<div class="stop-item warn"><div class="stop-title">⚡ Stop #${stops}: ${stationName}</div><div class="stop-meta">Drive <b>${legDist} km</b> → Arrive at <b>${arriveSoc}%</b><br/>Charge to <b>${targetSoc}%</b> (+${kwhAdded.toFixed(1)} kWh) • ${backupText}</div><span class="tag">⏱ ~${mins} min @ ${ev.maxDc} kW max</span></div>`;
+        coveredKm = nextStopKm; currentSoc = targetSoc;
+      }
+    }
+    document.getElementById('stopsOut').innerText = stops;
+    document.getElementById('planContainer').innerHTML = html;
+    renderMapRoute(rKey, activeStops);
+  }
+
+  function renderMapRoute(rKey, activeStops) {
+    routeLayer.clearLayers();
+    if (!ROUTES[rKey]) return;
+    const r = ROUTES[rKey];
+    const poly = L.polyline(r.coords, { color: '#10b981', weight: 4, opacity: 0.85 }).addTo(routeLayer);
+    L.circleMarker(r.coords[0], { radius: 7, color: '#fff', fillColor: '#10b981', fillOpacity: 1, weight: 2 }).addTo(routeLayer).bindPopup(`<b>🟢 Start:</b> ${r.startName}`);
+    L.circleMarker(r.coords[r.coords.length - 1], { radius: 7, color: '#fff', fillColor: '#ef4444', fillOpacity: 1, weight: 2 }).addTo(routeLayer).bindPopup(`<b>🏁 Destination:</b> ${r.endName}`);
+    activeStops.forEach((st, idx) => {
+      const boltIcon = L.divIcon({
+        html: `<div style="background:#f59e0b;color:#0f172a;font-weight:800;font-size:12px;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;">⚡</div>`,
+        iconSize: [24, 24], iconAnchor: [12, 12]
+      });
+      L.marker([st.lat, st.lng], { icon: boltIcon }).addTo(routeLayer).bindPopup(`<b>⚡ Stop #${idx+1}: ${st.name}</b><br/>Arrive: ${st.arriveSoc}% → ${st.targetSoc}% (~${st.mins}m)`);
+    });
+    map.fitBounds(poly.getBounds(), { padding: [28, 28] });
+  }
+  calculateTrip();
+</script>
+</body>
+</html>
