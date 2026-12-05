@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#10b981" />
+  <title>VoltRoute — Simple EV Trip Planner</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/3103/3103446.png" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --primary: #10b981;
+      --blue: #3b82f6;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; padding-bottom: 40px; max-width: 520px; margin-inline: auto; }
+    
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    h1 { font-size: 1.25rem; margin: 0; color: var(--primary); }
+    .nearby-btn {
+      background: var(--blue); color: #fff; border: none; padding: 9px 14px;
+      border-radius: 10px; font-weight: 700; font-size: 0.85rem; cursor: pointer;
+    }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    .step-badge {
+      display: inline-block; background: rgba(16, 185, 129, 0.15); color: var(--primary);
+      font-size: 0.75rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; margin-bottom: 10px;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+    select, input[type="number"] {
+      width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); font-size: 1rem; margin-bottom: 12px;
+    }
+    .row { display: flex; gap: 10px; }
+    .col { flex: 1; }
+
+    .result-box {
+      background: #0f172a; border-left: 4px solid var(--primary);
+      padding: 12px; border-radius: 0 12px 12px 0; margin-bottom: 10px;
+    }
+    .result-box.warn { border-left-color: var(--warn); }
+    .result-box.blue { border-left-color: var(--blue); }
+    .res-title { font-weight: 700; font-size: 0.96rem; margin-bottom: 5px; display: flex; justify-content: space-between; gap: 6px; }
+    .res-sub { font-size: 0.84rem; color: var(--muted); line-height: 1.5; }
+
+    .route-badge {
+      display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.76rem;
+      font-weight: 700; margin-top: 6px;
+    }
+    .on-route { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+    .off-route { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+
+    #map { height: 220px; width: 100%; border-radius: 14px; border: 1px solid var(--border); margin-top: 10px; z-index: 1; }
+    .nav-btn {
+      display: inline-block; margin-top: 8px; padding: 6px 12px; background: var(--blue);
+      color: #fff; text-decoration: none; border-radius: 8px; font-size: 0.8rem; font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ VoltRoute</h1>
+  <button class="nearby-btn" onclick="findNearby()">🔌 पास के चार्जर</button>
+</header>
+
+<!-- बॉक्स 1: गाड़ी और बैटरी -->
+<div class="card">
+  <span class="step-badge">1. गाड़ी और बैटरी</span>
+  
+  <label>आपकी EV चुनें</label>
+  <select id="evSelect" onchange="onEvChange()">
+    <option value="tiago_mr" selected>Tata Tiago EV XE MR (19.2 kWh)</option>
+    <option value="tiago_lr">Tata Tiago EV LR (24.0 kWh)</option>
+    <option value="punch_lr">Tata Punch EV LR (35.0 kWh)</option>
+    <option value="nexon_45">Tata Nexon EV 45 (45.0 kWh)</option>
+    <option value="windsor">MG Windsor EV (38.0 kWh)</option>
+  </select>
+
+  <div class="row">
+    <div class="col">
+      <label>100% पर असली रेंज (km)</label>
+      <input type="number" id="fullRangeInput" value="165" min="50" max="700" oninput="updatePlan()" />
+    </div>
+    <div class="col">
+      <label>अभी बैटरी कितनी है (%)</label>
+      <input type="number" id="currentSocInput" value="90" min="5" max="100" oninput="updatePlan()" />
+    </div>
+  </div>
+</div>
+
+<!-- बॉक्स 2: सफर और चार्जिंग स्टॉप -->
+<div class="card">
+  <span class="step-badge">2. सफर (Route)</span>
+
+  <label>रूट चुनें</label>
+  <select id="routeSelect" onchange="onRouteChange()">
+    <option value="deeg_jaipur">डीग / होडल → जयपुर (235 km)</option>
+    <option value="hodal_delhi">होडल → नई दिल्ली (95 km)</option>
+    <option value="hodal_agra">होडल → आगरा (125 km)</option>
+    <option value="delhi_manali">नई दिल्ली → मनाली (510 km - पहाड़ी)</option>
+    <option value="custom">खुद दूरी डालें (Custom km)</option>
+  </select>
+
+  <div id="customBox" style="display:none;">
+    <label>कुल दूरी लिखें (km)</label>
+    <input type="number" id="customDist" value="200" min="10" max="1500" oninput="updatePlan()" />
+  </div>
+
+  <div id="planOutput"></div>
+  <div id="map"></div>
+</div>
+
+<!-- बॉक्स 3: आसपास के चार्जर -->
+<div class="card" id="nearbyCard" style="display:none;">
+  <span class="step-badge" style="background:rgba(59,130,246,0.18); color:#60a5fa;">3. आपके आसपास के CCS2 चार्जर</span>
+  <div id="nearbyList"></div>
+</div>
+
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  const map = L.map('map', { zoomControl: false }).setView([27.47, 77.32], 8);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 18 }).addTo(map);
+  let routeLayer = L.layerGroup().addTo(map);
+
+  const EVS = {
+    tiago_mr: { kwh: 19.2, range: 165, dc: 25 },
+    tiago_lr: { kwh: 24.0, range: 205, dc: 25 },
+    punch_lr: { kwh: 35.0, range: 280, dc: 50 },
+    nexon_45: { kwh: 45.0, range: 335, dc: 60 },
+    windsor:  { kwh: 38.0, range: 285, dc: 45 }
+  };
+
+  // offRouteKm: 0 = सीधे मेन हाईवे पर (On-Route), > 0 = मेन रूट से इतने km अंदर
+  const ROUTES = {
+    deeg_jaipur: {
+      dist: 235, hillFactor: 1.0,
+      coords: [[27.4735, 77.3248], [27.5530, 76.6346], [27.7025, 76.1970], [26.9124, 75.7873]],
+      chargers: [
+        { km: 118, lat: 27.7025, lng: 76.1970, name: "GLIDA / Statiq CCS2 (कोटपूतली NH-48)", offRouteKm: 0 }
+      ]
+    },
+    hodal_delhi: {
+      dist: 95, hillFactor: 1.0,
+      coords: [[27.8913, 77.3679], [28.1487, 77.3320], [28.4089, 77.3178], [28.6139, 77.2090]],
+      chargers: [
+        { km: 52, lat: 28.4089, lng: 77.3178, name: "Statiq / Tata Power CCS2 (फरीदाबाद सेक्टर-15A)", offRouteKm: 1.8 }
+      ]
+    },
+    hodal_agra: {
+      dist: 125, hillFactor: 1.0,
+      coords: [[27.8913, 77.3679], [27.4924, 77.6737], [27.1767, 78.0081]],
+      chargers: [
+        { km: 65, lat: 27.4924, lng: 77.6737, name: "GLIDA / Ecoplug 60kW CCS2 (मथुरा NH-19)", offRouteKm: 0 }
+      ]
+    },
+    delhi_manali: {
+      dist: 510, hillFactor: 0.80,
+      coords: [[28.6139, 77.2090], [29.6857, 76.9905], [30.6425, 76.8173], [31.3260, 76.7640], [32.2432, 77.1892]],
+      chargers: [
+        { km: 145, lat: 29.6857, lng: 76.9905, name: "GLIDA / Jio-bp (करनाल हवेली NH-44)", offRouteKm: 0 },
+        { km: 265, lat: 30.6425, lng: 76.8173, name: "Tata Power / Statiq (ज़ीरकपुर)", offRouteKm: 1.5 },
+        { km: 390, lat: 31.3260, lng: 76.7640, name: "Statiq / Tata Power (बिलासपुर)", offRouteKm: 2.2 }
+      ]
+    }
+  };
+
+  const LOCAL_CHARGERS = [
+    { name: "Tata Power EZ Charge - भरतपुर", power: "30 kW CCS2", lat: 27.2173, lng: 77.4895 },
+    { name: "GLIDA Charging - होडल बाईपास", power: "60 kW CCS2", lat: 27.8865, lng: 77.3712 },
+    { name: "HP e-Charge - होडल", power: "30 kW CCS2", lat: 27.8932, lng: 77.3665 },
+    { name: "Ecoplug Charging - कोटवन NH-19", power: "60 kW CCS2", lat: 27.8451, lng: 77.3880 },
+    { name: "Statiq - असली पप्पू ढाबा कोसी", power: "49 kW CCS2", lat: 27.7985, lng: 77.4250 },
+    { name: "GLIDA / Tata Power - मथुरा NH-19", power: "60 kW CCS2", lat: 27.4924, lng: 77.6737 },
+    { name: "Statiq Hub - अलवर", power: "60 kW CCS2", lat: 27.5530, lng: 76.6346 }
+  ];
+
+  function getKm(lat1, lon1, lat2, lon2) {
+    const R = 6371, dLat = (lat2-lat1)*Math.PI/180, dLon = (lon2-lon1)*Math.PI/180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  // मेन रूट पॉलीलाइन से चार्जर की सबसे कम दूरी (km) निकालना
+  function distanceFromMainRoute(cLat, cLng, routeCoords) {
+    let minDist = Infinity;
+    for (let i = 0; i < routeCoords.length - 1; i++) {
+      const [lat1, lng1] = routeCoords[i];
+      const [lat2, lng2] = routeCoords[i + 1];
+      // सेगमेंट पर 20 पॉइंट्स चेक करके सटीक दूरी निकालना
+      for (let t = 0; t <= 1; t += 0.05) {
+        const pLat = lat1 + t * (lat2 - lat1);
+        const pLng = lng1 + t * (lng2 - lng1);
+        const d = getKm(cLat, cLng, pLat, pLng);
+        if (d < minDist) minDist = d;
+      }
+    }
+    return minDist;
+  }
+
+  function onEvChange() {
+    const ev = EVS[document.getElementById('evSelect').value];
+    document.getElementById('fullRangeInput').value = ev.range;
+    updatePlan();
+  }
+
+  function onRouteChange() {
+    const r = document.getElementById('routeSelect').value;
+    document.getElementById('customBox').style.display = (r === 'custom') ? 'block' : 'none';
+    updatePlan();
+  }
+
+  function updatePlan() {
+    const ev = EVS[document.getElementById('evSelect').value];
+    const rKey = document.getElementById('routeSelect').value;
+    const baseRange = Math.max(40, parseFloat(document.getElementById('fullRangeInput').value) || ev.range);
+    let soc = Math.min(100, Math.max(5, parseFloat(document.getElementById('currentSocInput').value) || 90));
+
+    const hillMult = (rKey !== 'custom') ? ROUTES[rKey].hillFactor : 1.0;
+    const effective100Range = Math.round(baseRange * hillMult);
+    const totalDist = (rKey === 'custom') ? Math.max(10, parseFloat(document.getElementById('customDist').value) || 100) : ROUTES[rKey].dist;
+    const minBuffer = 15;
+    const targetCharge = 80;
+
+    let covered = 0, stops = 0, html = "";
+    const presetChargers = (rKey !== 'custom') ? ROUTES[rKey].chargers : [];
+
+    while (covered < totalDist) {
+      const remDist = totalDist - covered;
+      const socNeeded = (remDist / effective100Range) * 100;
+
+      if (soc - socNeeded >= minBuffer) {
+        const endSoc = Math.round(soc - socNeeded);
+        html += `<div class="result-box">
+          <div class="res-title">🏁 सीधे मंज़िल तक पहुँचें (${remDist} km)</div>
+          <div class="res-sub">पहुँचने पर बैटरी लगभग <b>${endSoc}%</b> बचेगी। ${stops === 0 ? 'रास्ते में चार्जिंग की ज़रूरत नहीं है।' : ''}</div>
+        </div>`;
+        covered = totalDist;
+      } else {
+        stops++;
+        const safeKm = Math.floor(((soc - minBuffer) / 100) * effective100Range);
+        if (safeKm <= 10) {
+          html += `<div class="result-box warn"><div class="res-title">⚠️ बैटरी बहुत कम है</div><div class="res-sub">निकलने से पहले गाड़ी को चार्ज करें।</div></div>`;
+          break;
+        }
+        let stopKm = covered + safeKm;
+        let stopName = `हाईवे CCS2 चार्जर (~${stopKm} km पर)`;
+        let offRouteKm = 0;
+        let mapLink = "";
+
+        if (presetChargers.length > 0) {
+          const found = presetChargers.find(c => c.km > covered + 15 && c.km <= covered + safeKm + 12);
+          if (found) {
+            stopKm = found.km;
+            stopName = found.name;
+            offRouteKm = found.offRouteKm !== undefined ? found.offRouteKm : distanceFromMainRoute(found.lat, found.lng, ROUTES[rKey].coords);
+            mapLink = `<br/><a class="nav-btn" href="https://www.google.com/maps/dir/?api=1&destination=${found.lat},${found.lng}" target="_blank">🧭 Google Maps में खोलें</a>`;
+          }
+        }
+
+        // आने-जाने का अतिरिक्त डिटूर (Detour) जोड़कर सटीक दूरी निकालना
+        const extraRoundTrip = offRouteKm > 0.4 ? (offRouteKm * 2) : 0;
+        const legKm = Math.round((stopKm - covered) + extraRoundTrip);
+        const arriveSoc = Math.max(5, Math.round(soc - (legKm / effective100Range) * 100));
+        const kwhNeeded = ((targetCharge - arriveSoc) / 100) * ev.kwh;
+        const mins = Math.round((kwhNeeded / (ev.dc * 0.85)) * 60);
+
+        const routeStatusBadge = (offRouteKm <= 0.4)
+          ? `<span class="route-badge on-route">✅ ऑन-रूट (मेन हाईवे पर ही है)</span>`
+          : `<span class="route-badge off-route">↪️ मेन रूट से ${offRouteKm.toFixed(1)} km अंदर</span>`;
+
+        html += `<div class="result-box warn">
+          <div class="res-title">⚡ स्टॉप #${stops}: ${stopName}</div>
+          <div class="res-sub">
+            <b>${legKm} km</b> चलने के बाद यहाँ <b>${arriveSoc}%</b> बैटरी पर पहुँचेंगे।<br/>
+            यहाँ <b>${targetCharge}%</b> तक चार्ज करें (लगभग <b>${mins} मिनट</b> लगेंगे)।<br/>
+            ${routeStatusBadge}
+            ${mapLink}
+          </div>
+        </div>`;
+
+        covered = stopKm;
+        soc = targetCharge;
+      }
+    }
+
+    document.getElementById('planOutput').innerHTML = html;
+    drawMap(rKey);
+  }
+
+  function drawMap(rKey) {
+    routeLayer.clearLayers();
+    if (!ROUTES[rKey]) return;
+    const r = ROUTES[rKey];
+    const line = L.polyline(r.coords, { color: '#10b981', weight: 4 }).addTo(routeLayer);
+    L.circleMarker(r.coords[0], { radius: 6, color: '#fff', fillColor: '#10b981', fillOpacity: 1 }).addTo(routeLayer);
+    L.circleMarker(r.coords[r.coords.length - 1], { radius: 6, color: '#fff', fillColor: '#ef4444', fillOpacity: 1 }).addTo(routeLayer);
+    r.chargers.forEach(c => {
+      const detourText = c.offRouteKm <= 0.4 ? "ऑन-रूट (हाईवे पर)" : `मेन रूट से ${c.offRouteKm} km अंदर`;
+      L.circleMarker([c.lat, c.lng], { radius: 7, color: '#fff', fillColor: '#f59e0b', fillOpacity: 1 })
+        .addTo(routeLayer).bindPopup(`<b>⚡ ${c.name}</b><br/>${detourText}`);
+    });
+    map.fitBounds(line.getBounds(), { padding: [22, 22] });
+  }
+
+  function findNearby() {
+    const card = document.getElementById('nearbyCard');
+    const list = document.getElementById('nearbyList');
+    const rKey = document.getElementById('routeSelect').value;
+    card.style.display = 'block';
+    list.innerHTML = `<div class="res-sub">🛰️ आपकी GPS लोकेशन से पास के चार्जर ढूंढ रहे हैं...</div>`;
+    card.scrollIntoView({ behavior: 'smooth' });
+
+    const showList = (lat, lng) => {
+      const sorted = LOCAL_CHARGERS.map(c => {
+        const distFromUser = getKm(lat, lng, c.lat, c.lng);
+        const offRoute = ROUTES[rKey] ? distanceFromMainRoute(c.lat, c.lng, ROUTES[rKey].coords) : null;
+        return { ...c, dist: distFromUser, offRoute };
+      }).sort((a, b) => a.dist - b.dist).slice(0, 5);
+
+      list.innerHTML = sorted.map(c => {
+        let routeInfo = "";
+        if (c.offRoute !== null) {
+          routeInfo = c.offRoute <= 0.8
+            ? `<span class="route-badge on-route">✅ चुने गए रूट पर ऑन-रूट</span>`
+            : `<span class="route-badge off-route">↪️ मेन रूट से ${c.offRoute.toFixed(1)} km दूर</span>`;
+        }
+        return `
+          <div class="result-box blue">
+            <div class="res-title"><span>🔌 ${c.name}</span><span style="color:#60a5fa;">${c.dist.toFixed(1)} km</span></div>
+            <div class="res-sub">${c.power}<br/>${routeInfo}</div>
+            <a class="nav-btn" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}" target="_blank">🧭 Google Maps में खोलें</a>
+          </div>
+        `;
+      }).join('');
+    };
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        pos => showList(pos.coords.latitude, pos.coords.longitude),
+        () => showList(27.4735, 77.3248),
+        { timeout: 8000 }
+      );
+    } else {
+      showList(27.4735, 77.3248);
+    }
+  }
+
+  updatePlan();
+</script>
+</body>
+</html>
